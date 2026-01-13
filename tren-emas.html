@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gold Price Intelligence System</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    
+    <!-- EmailJS SDK -->
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+
+    <style>
+        :root {
+            --primary-gold: #D4AF37;
+            --primary-gold-hover: #bfa033;
+            --bg-dark: #0f172a;
+            --bg-card: #1e293b;
+            --text-light: #f8fafc;
+            --text-muted: #94a3b8;
+            --success: #10b981;
+            --danger: #ef4444;
+            --info: #3b82f6;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            min-height: 100vh;
+        }
+
+        /* --- HEADER --- */
+        header {
+            background: rgba(30, 41, 59, 0.95);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(212, 175, 55, 0.2);
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+
+        .brand {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--primary-gold);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-badge {
+            background: rgba(212, 175, 55, 0.15);
+            color: var(--primary-gold);
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            border:1px solid rgba(212, 175, 55, 0.3);
+        }
+
+        /* --- LAYOUT --- */
+        .container {
+            max-width: 1400px;
+            margin: 2rem auto;
+            padding: 0 1.5rem;
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            gap: 2rem;
+        }
+
+        /* --- SIDEBAR --- */
+        .sidebar {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 1.5rem;
+            height: fit-content;
+            border: 1px solid rgba(255,255,255,0.05);
+            position: sticky;
+            top: 100px;
+        }
+
+        .nav-item {
+            padding: 1rem;
+            margin-bottom: 0.5rem;
+            border-radius: 8px;
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            user-select: none;
+        }
+
+        .nav-item:hover, .nav-item.active {
+            background: rgba(212, 175, 55, 0.1);
+            color: var(--primary-gold);
+        }
+
+        /* --- MAIN CONTENT --- */
+        .stats-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            padding: 1.5rem;
+            border-radius: 16px;
+            border: 1px solid rgba(255,255,255,0.05);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .stat-card::before {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; width: 4px; height: 100%;
+            background: var(--primary-gold);
+        }
+
+        .stat-label { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem; }
+        .stat-value { font-size: 1.8rem; font-weight: 700; color: var(--text-light); }
+        .stat-change { font-size: 0.9rem; margin-top: 0.5rem; display: flex; align-items: center; gap: 5px; }
+        .text-green { color: var(--success); }
+        .text-red { color: var(--danger); }
+
+        /* --- CARDS --- */
+        .card {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+
+        .card-title { font-size: 1.2rem; font-weight: 600; }
+
+        /* --- FORMS --- */
+        .form-group { margin-bottom: 1.2rem; }
+        .form-label { display: block; margin-bottom: 0.5rem; color: var(--text-muted); font-size: 0.9rem; }
+        
+        .form-input {
+            width: 100%;
+            padding: 12px 15px;
+            background: rgba(0,0,0,0.2);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 8px;
+            color: white;
+            font-family: inherit;
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: var(--primary-gold);
+        }
+
+        .input-wrapper { display: flex; gap: 10px; }
+
+        /* --- BUTTONS --- */
+        .btn {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            font-family: inherit;
+        }
+
+        .btn-gold {
+            background: linear-gradient(135deg, #D4AF37 0%, #bfa033 100%);
+            color: #000;
+        }
+        .btn-gold:hover { opacity: 0.9; transform: translateY(-1px); }
+
+        .btn-email {
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .btn-email:hover { box-shadow: 0 0 20px rgba(37, 99, 235, 0.4); }
+
+        .btn-auto {
+            background: var(--info);
+            color: white;
+            width: auto;
+            padding: 12px 20px;
+            white-space: nowrap;
+        }
+        .btn-auto:hover { background: #2563eb; }
+        .btn-auto:disabled { background: #475569; cursor: not-allowed; }
+
+        /* --- TABLE --- */
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        th { text-align: left; padding: 1rem; color: var(--text-muted); border-bottom: 1px solid rgba(255,255,255,0.05); font-weight: 500; }
+        td { padding: 1rem; border-bottom: 1px solid rgba(255,255,255,0.05); }
+        tr:hover { background: rgba(255,255,255,0.02); }
+
+        /* --- CHART --- */
+        .chart-container { height: 350px; width: 100%; position: relative; z-index: 1; }
+
+        /* --- RESPONSIVE --- */
+        @media (max-width: 1024px) {
+            .container { grid-template-columns: 1fr; }
+            .stats-row { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="brand">
+            <span>🏆</span> Gold Price Intelligence
+        </div>
+        <div class="status-badge">Live API Tracking</div>
+    </header>
+
+    <div class="container">
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+            <div class="nav-item active">📊 Dashboard</div>
+            <div class="nav-item">📈 Analisa Tren</div>
+            <div class="nav-item">📧 Konfigurasi Email</div>
+        </aside>
+
+        <!-- MAIN -->
+        <main>
+            <!-- STATS -->
+            <div class="stats-row">
+                <div class="stat-card">
+                    <div class="stat-label">Harga Emas Hari Ini</div>
+                    <div class="stat-value" id="currentPriceDisplay">Rp -</div>
+                    <div class="stat-change" id="priceChangeDisplay">
+                        <span>--</span>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Harga Tertinggi (Minggu Ini)</div>
+                    <div class="stat-value" id="highPriceDisplay">Rp -</div>
+                    <div class="stat-change text-green">🔺 Trend Kuat</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Sumber Data</div>
+                    <div class="stat-value" style="font-size: 1.2rem;">Global API</div>
+                    <div class="stat-change" style="color: var(--primary-gold);">Metals.live</div>
+                </div>
+            </div>
+
+            <!-- INPUT & ACTION -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Update Data Harian (Integrated)</div>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px;">
+                    <div class="form-group">
+                        <label class="form-label">Tanggal</label>
+                        <input type="date" id="goldDate" class="form-input">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Harga Emas (Rp/Gram)</label>
+                        <div class="input-wrapper">
+                            <input type="number" id="goldPrice" class="form-input" placeholder="Auto-Fetch or Manual">
+                            <button class="btn btn-auto" id="btnFetch" onclick="fetchLiveGoldPrice()">⚡ AUTO</button>
+                        </div>
+                        <small style="color:var(--text-muted); font-size:0.75rem; margin-top:5px; display:block;">
+                            Klik AUTO untuk ambil harga pasar dunia (USD) & konversi ke IDR.
+                        </small>
+                    </div>
+                    <div class="form-group" style="display: flex; flex-direction: column; justify-content: flex-end;">
+                        <button class="btn btn-gold" onclick="saveGoldData()">
+                            <span>💾 Simpan Data</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.1);">
+                    <div class="card-header">
+                        <div class="card-title" style="font-size: 1rem;">Kirim Laporan Manajemen</div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 200px; gap: 20px; align-items: end;">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label class="form-label">Penerima Email (Kantor)</label>
+                            <input type="email" id="recipientEmail" class="form-input" value="management@kantor.com">
+                        </div>
+                        <button class="btn btn-email" onclick="sendReportEmail()">
+                            <span>📧 Kirim Sekarang</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CHART -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Grafik Pergerakan Harga Emas (7 Hari)</div>
+                </div>
+                <div class="chart-container">
+                    <canvas id="goldChart"></canvas>
+                </div>
+            </div>
+
+            <!-- TABLE HISTORY -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">Riwayat Harga</div>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Tanggal</th>
+                            <th>Harga (Rp)</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="goldTableBody">
+                        <!-- Data populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </main>
+    </div>
+
+    <!-- SCRIPTS -->
+    <script>
+        // --- 1. CONFIGURATION & INIT ---
+        const firebaseConfig = {
+          apiKey: "AIzaSyDBPfcvMdCHij0LoHwQCDTZB-5NRVJvb_g",
+          authDomain: "command-center-ce42d.firebaseapp.com",
+          projectId: "command-center-ce42d",
+          storageBucket: "command-center-ce42d.firebasestorage.app",
+          messagingSenderId: "372013832895",
+          appId: "1:372013832895:web:2eb158392bac9f980a440a",
+          measurementId: "G-BFPWLW15D4"
+        };
+
+        try {
+            firebase.initializeApp(firebaseConfig);
+        } catch (e) {
+            console.error("Firebase init error", e);
+        }
+        
+        const db = firebase.firestore();
+        const goldCollection = db.collection('gold_prices');
+        let goldChart = null;
+
+        window.onload = function() {
+            const now = new Date();
+            document.getElementById('goldDate').value = now.toISOString().split('T')[0];
+            loadGoldData();
+        };
+
+        // --- 2. FETCH LIVE PRICE (INTEGRATION LOGIC) ---
+        async function fetchLiveGoldPrice() {
+            const btn = document.getElementById('btnFetch');
+            const inputPrice = document.getElementById('goldPrice');
+            
+            btn.disabled = true;
+            btn.innerText = "⏳ Mengambil Data...";
+            inputPrice.disabled = true;
+
+            try {
+                // 1. Fetch Gold Price (USD per Troy Ounce)
+                const goldRes = await fetch('https://api.metals.live/v1/spot/gold');
+                if (!goldRes.ok) throw new Error("Gagal akses API Gold");
+                const goldData = await goldRes.json();
+                const priceUSD = goldData.price;
+
+                // 2. Fetch Exchange Rate (USD to IDR)
+                const rateRes = await fetch('https://open.er-api.com/v6/latest/USD');
+                if (!rateRes.ok) throw new Error("Gagal akses API Kurs");
+                const rateData = await rateRes.json();
+                const rateIDR = rateData.rates.IDR;
+
+                // 3. Calculation
+                // 1 Troy Ounce = 31.1035 Gram
+                const pricePerGramUSD = priceUSD / 31.1035;
+                const pricePerGramIDR = pricePerGramUSD * rateIDR;
+
+                // 4. Fill Input & Show Notification
+                inputPrice.value = Math.floor(pricePerGramIDR);
+                
+                // Visual Feedback
+                alert("✅ Berhasil mengambil harga dunia!");
+                alert(`Harga Pasar: $${priceUSD.toFixed(2)} / oz\nKurs USD/IDR: ${formatRupiah(rateIDR)}\n\nHarga Emas/Gram (IDR): ${formatRupiah(pricePerGramIDR)}`);
+
+            } catch (error) {
+                console.error(error);
+                alert("❌ Gagal mengambil data dari API. Silakan cek koneksi internet atau input manual.");
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "⚡ AUTO";
+                inputPrice.disabled = false;
+            }
+        }
+
+        // --- 3. DATA LOGIC ---
+        async function saveGoldData() {
+            const date = document.getElementById('goldDate').value;
+            const price = document.getElementById('goldPrice').value;
+
+            if(!date || !price) return alert("Mohon isi tanggal dan harga!");
+
+            try {
+                const snapshot = await goldCollection.where('date', '==', date).get();
+                
+                if (!snapshot.empty) {
+                    const confirmUpdate = confirm("Data tanggal ini sudah ada. Update harga?");
+                    if(!confirmUpdate) return;
+                    const docId = snapshot.docs[0].id;
+                    await goldCollection.doc(docId).update({
+                        price: parseInt(price),
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                } else {
+                    await goldCollection.add({
+                        date: date,
+                        price: parseInt(price),
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                }
+
+                alert("Data Harga Emas Berhasil Disimpan!");
+                loadGoldData();
+            } catch (error) {
+                console.error(error);
+                alert("Gagal menyimpan data: " + error.message);
+            }
+        }
+
+        async function loadGoldData() {
+            try {
+                const snapshot = await goldCollection.orderBy('timestamp', 'desc').limit(7).get();
+                const data = [];
+                snapshot.forEach(doc => {
+                    data.push(doc.data());
+                });
+                const chartData = [...data].reverse();
+                updateStats(data);
+                updateTable(data);
+                updateChart(chartData);
+            } catch (error) {
+                console.error("Gagal memuat data: ", error);
+            }
+        }
+
+        // --- 4. VISUALIZATION ---
+        function updateStats(data) {
+            if(data.length === 0) return;
+            const current = data[0].price;
+            const prev = data.length > 1 ? data[1].price : current;
+            const change = current - prev;
+            const percent = prev !== 0 ? ((change / prev) * 100).toFixed(2) : 0;
+
+            document.getElementById('currentPriceDisplay').innerText = formatRupiah(current);
+            const changeEl = document.getElementById('priceChangeDisplay');
+            if(change >= 0) {
+                changeEl.innerHTML = `<span class="text-green">▲ +${percent}%</span> (Kemarin)`;
+            } else {
+                changeEl.innerHTML = `<span class="text-red">▼ ${percent}%</span> (Kemarin)`;
+            }
+
+            const highPrice = data.length > 0 ? Math.max(...data.map(d => d.price)) : 0;
+            document.getElementById('highPriceDisplay').innerText = formatRupiah(highPrice);
+        }
+
+        function updateTable(data) {
+            const tbody = document.getElementById('goldTableBody');
+            tbody.innerHTML = '';
+            if(data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:#666;">Belum ada data</td></tr>';
+                return;
+            }
+            data.forEach(item => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${item.date}</td>
+                    <td style="font-weight:600;">${formatRupiah(item.price)}</td>
+                    <td><span class="status-badge">Updated</span></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function updateChart(data) {
+            const ctx = document.getElementById('goldChart').getContext('2d');
+            if(goldChart) goldChart.destroy();
+            let gradient = ctx.createLinearGradient(0, 0, 0, 400);
+            gradient.addColorStop(0, 'rgba(212, 175, 55, 0.5)');
+            gradient.addColorStop(1, 'rgba(212, 175, 55, 0)');
+
+            goldChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: data.map(d => d.date),
+                    datasets: [{
+                        label: 'Harga Emas (Rp)',
+                        data: data.map(d => d.price),
+                        borderColor: '#D4AF37',
+                        backgroundColor: gradient,
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.4,
+                        pointBackgroundColor: '#fff',
+                        pointBorderColor: '#D4AF37',
+                        pointRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                            titleColor: '#D4AF37',
+                            bodyColor: '#fff',
+                            borderColor: 'rgba(212, 175, 55, 0.3)',
+                            borderWidth: 1
+                        }
+                    },
+                    scales: {
+                        y: {
+                            grid: { color: 'rgba(255,255,255,0.05)' },
+                            ticks: { color: '#94a3b8' }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function formatRupiah(angka) {
+            return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(angka);
+        }
+
+        // --- 5. EMAILJS ---
+        function sendReportEmail() {
+            const recipient = document.getElementById('recipientEmail').value;
+            const date = document.getElementById('goldDate').value;
+            const price = document.getElementById('goldPrice').value;
+            
+            if(!recipient || !date || !price) return alert("Mohon lengkapi semua data.");
+            if (typeof emailjs === 'undefined') return alert("EmailJS belum dikonfigurasi.");
+
+            const serviceID = "YOUR_SERVICE_ID";   
+            const templateID = "YOUR_TEMPLATE_ID";   
+            
+            const params = {
+                to_email: recipient,
+                date: date,
+                price: formatRupiah(price),
+                note: "Laporan fluktuasi harga emas hari ini."
+            };
+
+            emailjs.send(serviceID, templateID, params)
+                .then(function(res) {
+                    alert("✅ Email Laporan Berhasil Dikirim ke: " + recipient);
+                }, function(error) {
+                    alert("❌ Gagal mengirim email: " + JSON.stringify(error));
+                });
+        }
+    </script>
+</body>
+</html>
