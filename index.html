@@ -3,15 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Gold Price Reporter (No-Firebase)</title>
+    <title>Gold Price Reporter & Chart</title>
     
     <!-- Fonts -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     
-    <!-- Chart.js -->
+    <!-- Chart.js (Untuk Grafik) -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     
-    <!-- EmailJS SDK (Wajib untuk Kirim Email) -->
+    <!-- EmailJS SDK -->
     <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
 
     <style>
@@ -94,10 +94,16 @@
             background: var(--info);
             color: white;
             width: auto;
-            white-space: nowrap;
         }
         .btn-auto:hover { background: #2563eb; }
         .btn-auto:disabled { background: #475569; cursor: not-allowed; }
+
+        .btn-save {
+            background: var(--primary-gold);
+            color: black;
+            width: 100%;
+        }
+        .btn-save:hover { opacity: 0.9; }
 
         .btn-send {
             background: var(--success);
@@ -106,7 +112,16 @@
             font-size: 1.2rem;
             box-shadow: 0 4px 15px rgba(16, 185, 129, 0.4);
         }
-        .btn-send:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(16, 185, 129, 0.5); }
+        .btn-send:hover { transform: translateY(-2px); }
+
+        /* --- CHART --- */
+        .chart-container {
+            height: 400px;
+            width: 100%;
+            background: rgba(0,0,0,0.2);
+            border-radius: 12px;
+            padding: 10px;
+        }
 
         /* --- STATUS --- */
         .status-box {
@@ -123,12 +138,14 @@
 <body>
 
     <header>
-        <div class="brand">📢 Internal Price Reporter</div>
+        <div class="brand">📊 Gold Price & Chart Reporter</div>
     </header>
 
     <div class="container">
+        
+        <!-- FORM CARD -->
         <div class="card">
-            <div class="card-title">Update Harga Emas Hari Ini</div>
+            <div class="card-title">Update Harga Emas</div>
             
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
                 <div class="form-group">
@@ -139,10 +156,10 @@
                 <div class="form-group">
                     <label class="form-label">Harga Emas (Rp/Gram)</label>
                     <div class="input-wrapper">
-                        <input type="number" id="goldPrice" class="form-input" placeholder="Isi Manual atau Klik AUTO">
+                        <input type="number" id="goldPrice" class="form-input" placeholder="Manual / Auto">
                         <button class="btn btn-auto" id="btnFetch" onclick="fetchLiveGoldPrice()">⚡ AUTO</button>
                     </div>
-                    <small style="color:var(--text-muted); font-size:0.8rem; margin-top:5px; display:block;">
+                    <small style="color:var(--text-muted); font-size:0.75rem; margin-top:5px; display:block;">
                         Klik AUTO untuk mengambil harga pasar dunia.
                     </small>
                 </div>
@@ -153,79 +170,89 @@
                 <input type="email" id="recipientEmail" class="form-input" value="team@kantor.com">
             </div>
 
-            <button class="btn btn-send" id="btnSend" onclick="sendEmailReport()">
-                <span>📧 KIRIM LAPORAN KE INTERNAL</span>
-            </button>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                <button class="btn btn-save" onclick="saveToLocal()">
+                    <span>📊 Simpan & Update Grafik</span>
+                </button>
+                <button class="btn btn-send" id="btnSend" onclick="sendEmailReport()">
+                    <span>📧 KIRIM LAPORAN</span>
+                </button>
+            </div>
 
             <div class="status-box">
-                <strong>Status Sistem:</strong> Tanpa Database Firebase. Data hanya tersimpan sementara di browser ini. Fokus utama adalah pengiriman Email Laporan.
+                <strong>Catatan Grafik:</strong> Grafik menampilkan data 7 hari terakhir yang tersimpan di browser ini (LocalStorage). Klik "Simpan" setiap update agar grafik terisi.
             </div>
         </div>
+
+        <!-- CHART CARD -->
+        <div class="card">
+            <div class="card-title">Grafik Fluktuasi (7 Hari Terakhir)</div>
+            <div class="chart-container">
+                <canvas id="goldChart"></canvas>
+            </div>
+        </div>
+
     </div>
 
     <!-- SCRIPTS -->
     <script>
-        // --- 1. KONFIGURASI EMAILJS (WAJIB DIISI) ---
-        
-        // Masukkan Public Key Anda dari Dashboard EmailJS
+        // --- 1. CONFIGURATION (EMAILJS) ---
         const EMAILJS_PUBLIC_KEY = "MASUKKAN_PUBLIC_KEY_DISINI";
-        
-        // Masukkan Service ID Anda (misal: service_12345)
         const EMAILJS_SERVICE_ID = "MASUKKAN_SERVICE_ID_DISINI";
-        
-        // Masukkan Template ID Anda (misal: template_x9d8s7)
         const EMAILJS_TEMPLATE_ID = "MASUKKAN_TEMPLATE_ID_DISINI";
-
+        
+        let goldChart = null;
 
         // --- 2. INISIALISASI ---
         window.onload = function() {
             const now = new Date();
             document.getElementById('goldDate').value = now.toISOString().split('T')[0];
             
-            // Cek jika user sudah isi key
-            if(EMAILJS_PUBLIC_KEY === "MASUKKAN_PUBLIC_KEY_DISINI") {
-                alert("PERHATIAN!\nAnda belum memasukkan konfigurasi EmailJS.\nBuka kode di baris 200-an, lalu isi:\n1. EMAILJS_PUBLIC_KEY\n2. EMAILJS_SERVICE_ID\n3. EMAILJS_TEMPLATE_ID");
-                document.getElementById('btnSend').disabled = true;
-                document.getElementById('btnSend').innerText = "⚠️ Konfigurasi Belum Siap";
-            } else {
-                // Init EmailJS
+            // Init EmailJS jika sudah ada key
+            if(EMAILJS_PUBLIC_KEY !== "MASUKKAN_PUBLIC_KEY_DISINI") {
                 emailjs.init(EMAILJS_PUBLIC_KEY);
+            } else {
+                alert("PERHATIAN: Kode EmailJS belum diisi. Fungsi Kirim Email dimatikan.");
+                document.getElementById('btnSend').disabled = true;
+                document.getElementById('btnSend').innerText = "⚠️ Config Email Kosong";
             }
+
+            // Load Grafik saat pertama buka
+            loadChartHistory();
         };
 
-        // --- 3. AMBIL HARGA OTOMATIS (DARI API DUNIA) ---
+        // --- 3. AMBIL HARGA OTOMATIS (FIX FETCH) ---
         async function fetchLiveGoldPrice() {
             const btn = document.getElementById('btnFetch');
             const inputPrice = document.getElementById('goldPrice');
             
             btn.disabled = true;
-            btn.innerText = "⏳ Mengambil...";
+            btn.innerText = "⏳ Cek API...";
             inputPrice.disabled = true;
 
             try {
                 // 1. Ambil Harga Gold (USD)
                 const goldRes = await fetch('https://api.metals.live/v1/spot/gold');
-                if (!goldRes.ok) throw new Error("API Gold Error");
+                if (!goldRes.ok) throw new Error("API Gold Gagal");
                 const goldData = await goldRes.json();
-                const priceUSD = goldData.price;
-
-                // 2. Ambil Kurs USD ke IDR
+                
+                // 2. Ambil Kurs USD to IDR
                 const rateRes = await fetch('https://open.er-api.com/v6/latest/USD');
-                if (!rateRes.ok) throw new Error("API Kurs Error");
+                if (!rateRes.ok) throw new Error("API Kurs Gagal");
                 const rateData = await rateRes.json();
+                
+                const priceUSD = goldData.price;
                 const rateIDR = rateData.rates.IDR;
 
-                // 3. Hitung Harga per Gram (IDR)
-                // 1 Troy Ounce = 31.1035 Gram
+                // 3. Hitung ke Rupiah per Gram
                 const pricePerGramIDR = (priceUSD / 31.1035) * rateIDR;
 
-                // 4. Masukkan ke Input
                 inputPrice.value = Math.floor(pricePerGramIDR);
-                alert(`Harga Emas Pasar: Rp ${formatRupiah(pricePerGramIDR)}\n\nSilakan kirim via tombol hijau.`);
+                alert("✅ Data Harga Berhasil Didapat!\nHarga: Rp " + formatRupiah(pricePerGramIDR));
 
             } catch (error) {
-                console.error(error);
-                alert("Gagal mengambil data dari API. Cek koneksi internet.");
+                console.error("Fetch Error:", error);
+                alert("⚠️ Gagal mengambil data API.\nCek koneksi internet atau gunakan input manual.\nError: " + error.message);
             } finally {
                 btn.disabled = false;
                 btn.innerText = "⚡ AUTO";
@@ -233,52 +260,148 @@
             }
         }
 
-        // --- 4. KIRIM EMAIL (INTI FUNGSI) ---
+        // --- 4. SIMPAN KE LOCALSTORAGE (UNTUK GRAFIK) ---
+        function saveToLocal() {
+            const date = document.getElementById('goldDate').value;
+            const price = document.getElementById('goldPrice').value;
+
+            if(!date || !price) return alert("Isi tanggal dan harga dulu!");
+
+            // Ambil data lama
+            let history = JSON.parse(localStorage.getItem('goldHistory')) || [];
+
+            // Cek apakah tanggal ini sudah ada?
+            const existingIndex = history.findIndex(item => item.date === date);
+
+            if (existingIndex >= 0) {
+                // Update jika tanggal sudah ada
+                history[existingIndex].price = parseInt(price);
+                alert("Data tanggal " + date + " berhasil diupdate di grafik.");
+            } else {
+                // Tambah baru
+                history.push({ date: date, price: parseInt(price) });
+                alert("Data baru berhasil disimpan ke grafik.");
+            }
+
+            // Simpan kembali ke localStorage
+            localStorage.setItem('goldHistory', JSON.stringify(history));
+
+            // Refresh Grafik
+            loadChartHistory();
+        }
+
+        // --- 5. LOAD & RENDER CHART ---
+        function loadChartHistory() {
+            let history = JSON.parse(localStorage.getItem('goldHistory')) || [];
+            
+            // Ambil 7 hari terakhir (sort by date first just in case)
+            history.sort((a, b) => new Date(a.date) - new Date(b.date));
+            const last7Days = history.slice(-7);
+
+            // Ambil tanggal (label) dan harga (data)
+            const labels = last7Days.map(d => d.date);
+            const data = last7Days.map(d => d.price);
+
+            renderChart(labels, data);
+        }
+
+        function renderChart(labels, data) {
+            const ctx = document.getElementById('goldChart').getContext('2d');
+            
+            if(goldChart) goldChart.destroy();
+
+            // Buat Gradient Emas
+            let gradient = ctx.createLinearGradient(0, 0, 0, 400);
+            gradient.addColorStop(0, 'rgba(212, 175, 55, 0.6)');
+            gradient.addColorStop(1, 'rgba(212, 175, 55, 0.05)');
+
+            goldChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Harga Emas (Rp/Gram)',
+                        data: data,
+                        borderColor: '#D4AF37',
+                        backgroundColor: gradient,
+                        borderWidth: 3,
+                        fill: true,
+                        tension: 0.4, // Garis melengkung
+                        pointBackgroundColor: '#fff',
+                        pointBorderColor: '#D4AF37',
+                        pointRadius: 6,
+                        pointHoverRadius: 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: 'rgba(0,0,0,0.8)',
+                            titleColor: '#D4AF37',
+                            bodyColor: '#fff',
+                            callbacks: {
+                                label: function(context) {
+                                    return 'Harga: ' + formatRupiah(context.raw);
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            grid: { color: 'rgba(255,255,255,0.1)' },
+                            ticks: { color: '#94a3b8' }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- 6. KIRIM EMAIL ---
         async function sendEmailReport() {
-            const btn = document.getElementById('btnSend');
             const date = document.getElementById('goldDate').value;
             const price = document.getElementById('goldPrice').value;
             const recipient = document.getElementById('recipientEmail').value;
+            const btn = document.getElementById('btnSend');
 
-            if(!date || !price || !recipient) {
-                alert("Mohon lengkapi Tanggal, Harga, dan Email Penerima.");
-                return;
-            }
+            if(!date || !price || !recipient) return alert("Lengkapi semua data!");
+            if (EMAILJS_PUBLIC_KEY === "MASUKKAN_PUBLIC_KEY_DISINI") return alert("Isi konfigurasi EmailJS dulu di kode.");
+
+            // Auto save sebelum kirim
+            saveToLocal();
 
             btn.disabled = true;
             btn.innerText = "⏳ Sedang Mengirim...";
 
             try {
-                // Siapkan Parameter yang dikirim ke Template Email
-                const templateParams = {
-                    to_email: recipient,       // Email tujuan
-                    date_report: date,         // Variabel {{date_report}} di EmailJS
-                    price_today: formatRupiah(price), // Variabel {{price_today}} di EmailJS
-                    note: "Update harian harga emas."
+                const params = {
+                    to_email: recipient,
+                    date_report: date,
+                    price_today: formatRupiah(price),
+                    note: "Laporan update harga emas hari ini."
                 };
 
-                // Kirim Email
-                await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, templateParams);
-
-                alert("✅ EMAIL BERHASIL TERKIRIM ke:\n" + recipient + "\n\nHarga: " + formatRupiah(price));
-                
-                // Reset input harga agar siap untuk berikutnya
-                document.getElementById('goldPrice').value = "";
+                await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, params);
+                alert("✅ Email Terkirim ke " + recipient);
 
             } catch (error) {
-                console.error("FAILED...", error);
-                alert("❌ Gagal mengirim email.\n\nError: " + JSON.stringify(error) + "\n\nPastikan ID Service dan Template sudah benar di kode.");
+                console.error(error);
+                alert("❌ Gagal Kirim Email: " + JSON.stringify(error));
             } finally {
                 btn.disabled = false;
-                btn.innerText = "📧 KIRIM LAPORAN KE INTERNAL";
+                btn.innerText = "📧 KIRIM LAPORAN";
             }
         }
 
-        // Helper Format Rupiah
         function formatRupiah(angka) {
             return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(angka);
         }
-
     </script>
 </body>
 </html>
